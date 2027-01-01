@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Erkennung, anlernen, relativ } from '../erkennung.js';
 import { Handybewegung, handyMatrix, kameraMatrix } from '../bewegung.js';
+import { Mimik, ausdruck, merkmale } from '../mimik.js';
+import { Ausschnitt, strahl, rueckweg, inKamera, lageHilfe } from '../ausschnitt.js';
 import { jaNeinFrage, auswahl } from '../dialog.js';
 
 const r = Math.PI / 180;
@@ -115,6 +117,89 @@ test('Passt der Ausgleich nicht zum Geraet, gibt es keine falsche Antwort', () =
 });
 test('Handy langsam um das Gesicht schwenken ist keine Antwort', () =>
   assert.deepEqual(namen(inDerHand(15000, () => ({}), (t) => [t / 400, 75 + S(t, 1.5, 1), 0])), []));
+
+// Gesichter als Kaesten; findet nur, was im Ausschnitt liegt und gross genug ist.
+const K = (x, y, g) => ({ x, y, g, b: g * 0.8, h: g });
+function suche(a, gesichter, mal = 1) {
+  let m;
+  for (let i = 0; i < mal; i++) {
+    const q = a.naechster(1280, 720);
+    m = a.melde(gesichter.filter((k) => Math.abs(k.x - q.x) < q.s / 2 && Math.abs(k.y - q.y) < q.s / 2 && k.g > 0.15 * q.s));
+  }
+  return m;
+}
+test('Ausschnitt findet ein kleines Gesicht und zoomt heran', () => {
+  const a = new Ausschnitt(); suche(a, [K(300, 300, 120)], 4);
+  assert.equal(a.ziel?.x, 300); assert.ok(a.naechster(1280, 720).s < 400);
+});
+test('Ausschnitt folgt und beachtet eine zweite Person daneben nicht', () => {
+  const a = new Ausschnitt(); suche(a, [K(300, 300, 150)], 4);
+  for (let x = 300; x < 700; x += 15) assert.deepEqual(suche(a, [K(1100, 300, 200), K(x, 300, 150)]), { gesichter: 1, index: 0 });
+  assert.ok(Math.abs(a.ziel.x - 690) < 20);
+});
+test('Zwei Gesichter von Anfang an: keines wird ausgewaehlt', () => {
+  const a = new Ausschnitt();
+  assert.equal(suche(a, [K(300, 300, 200), K(900, 300, 200)], 8).gesichter, 2); assert.equal(a.ziel, null);
+});
+test('Zweites Gesicht direkt daneben macht die Antwort ungueltig', () => {
+  const a = new Ausschnitt(); suche(a, [K(300, 300, 200)], 4);
+  assert.equal(suche(a, [K(300, 300, 200), K(480, 300, 200)]).gesichter, 2);
+});
+test('Ausschnitt springt nicht auf ein anderes Gesicht', () => {
+  const a = new Ausschnitt(); suche(a, [K(300, 300, 200)], 4);
+  assert.equal(suche(a, [K(500, 300, 200)]).gesichter, 0); // im Ausschnitt, aber zu weit weg
+  suche(a, [], 12); assert.equal(a.ziel, null);
+});
+test('Ausschnitt am Bildrand: Kopfdrehung bleibt beim Schwenken gleich', () => {
+  // Kamera schwenkt um 15 Grad nach rechts, das Gesicht wandert nach links. Im Ausschnitt sieht es gleich aus.
+  const f = 640 / Math.tan(31.5 * r), x = 640 - f * Math.tan(15 * r);
+  const w = relativ(mul(Y(-15), inKamera(I, { x, y: 360 }, 1280, 720)), I);
+  assert.ok(Math.hypot(w.x, w.y) < 0.1, JSON.stringify(w));
+  const y = 360 - f * Math.tan(10 * r); // kippt nach unten, das Gesicht wandert nach oben
+  const v = relativ(mul(X(-10), inKamera(I, { x: 640, y }, 1280, 720)), I);
+  assert.ok(Math.hypot(v.x, v.y) < 0.1, JSON.stringify(v));
+});
+test('Ausrichthilfe nennt die richtige Richtung', () => {
+  const h = (x, y, g = 250) => lageHilfe(K(x, y, g), 1280, 720);
+  assert.equal(h(640, 360).kurz, 'Gut'); assert.equal(h(250, 360).kurz, 'nach links'); assert.equal(h(1100, 360).kurz, 'nach rechts');
+  assert.equal(h(640, 150).kurz, 'höher'); assert.equal(h(640, 600).kurz, 'tiefer'); assert.equal(h(640, 360, 60).kurz, 'Näher heran');
+  assert.equal(h(640, 360, 700).kurz, 'Weiter weg'); assert.equal(lageHilfe(null).gut, false);
+});
+
+test('Der Sensor fuehrt zum verlorenen Gesicht zurueck', () => {
+  for (const [hinten, vz] of [[true, 1], [false, 1]]) {
+    const h = new Handybewegung(); h.guete = 1;
+    h.sensor(0, 0, 90, 0); h.bild(0, I, hinten); h.merke(0, strahl({ x: 640, y: 360 }, 1280, 720));
+    // Handy aufrecht. alpha waechst gegen den Uhrzeigersinn (von oben), die Kamera schaut dann weiter links.
+    h.sensor(100, 30 * vz, 90, 0); assert.ok(Math.abs(h.wohin(100).rechts - 30) < 0.1); assert.equal(rueckweg(h.wohin(100)), 'nach rechts');
+    h.sensor(200, 280, 90, 0); assert.equal(rueckweg(h.wohin(200)), 'weit nach links');
+  }
+  const h = new Handybewegung(); h.guete = 1;
+  h.sensor(0, 0, 90, 0); h.bild(0, I, true); h.merke(0, [0, 0, -1]);
+  h.sensor(100, 0, 60, 0); // oben weiter vom Nutzer weg gekippt: hintere Kamera schaut nach unten
+  assert.equal(rueckweg(h.wohin(100)), 'höher');
+  h.guete = null; assert.equal(h.wohin(100), null);
+});
+const lr = (o) => Object.fromEntries(Object.entries(o).flatMap(([n, v]) => /^(mouthS[mt]|mouthF|mouthU|mouthPr|browO|browD|eye|nose)/.test(n) ? [[n + 'Left', v], [n + 'Right', v]] : [[n, v]]));
+for (const [name, o] of Object.entries({
+  neutral: {}, laechelt: { mouthSmile: 0.7, eyeSquint: 0.5 }, lacht: { mouthSmile: 0.8, jawOpen: 0.4 }, traurig: { mouthFrown: 0.35, browInnerUp: 0.3 },
+  ratlos: { browInnerUp: 0.6, browOuterUp: 0.2 }, ueberrascht: { browInnerUp: 0.6, browOuterUp: 0.6, jawOpen: 0.4 },
+  ernst: { browDown: 0.6 }, schmerz: { browDown: 0.6, eyeSquint: 0.6, mouthStretch: 0.4 }, kuss: { mouthPucker: 0.95 } }))
+  test(`Ausdruck ${name}`, () => assert.equal(ausdruck(merkmale(lr(o))), name));
+test('Ausdruck wird nach gut einer Sekunde einmal gemeldet, ein Zucken nicht', () => {
+  const m = new Mimik(), aus = [];
+  for (let t = 0; t < 8000; t += 66) { const a = m.messwert(t, lr(t > 2000 && t < 2400 || t > 4000 ? { mouthFrown: 0.5, browInnerUp: 0.4 } : {})); if (a) aus.push(a); }
+  assert.deepEqual(aus, ['neutral', 'traurig']);
+});
+test('Haengende Mundwinkel in Ruhe gelten nach dem Anlernen nicht als traurig', () => {
+  const b = lr({ mouthFrown: 0.35, browInnerUp: 0.2 });
+  const ohne = new Mimik(), mit = new Mimik(merkmale(b)); ohne.messwert(0, b); mit.messwert(0, b);
+  assert.equal(ohne.beschreibung()[0], 'Sie wirkt traurig.'); assert.equal(mit.beschreibung()[0], 'Ihr Gesicht wirkt ruhig.');
+});
+test('Mundbewegungen werden als moegliche Worte erwaehnt', () => {
+  const m = new Mimik(); for (let t = 0; t < 2000; t += 66) m.messwert(t, { jawOpen: 0.15 + 0.15 * Math.sin(t / 100) });
+  assert.ok(m.beschreibung().some((s) => s.includes('Worte')));
+});
 
 function gespraech(antworten) {
   const gesagt = [];

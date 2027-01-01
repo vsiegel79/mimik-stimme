@@ -1,5 +1,6 @@
 // Macht aus Messwerten pro Kamerabild Ereignisse. Ohne Browser testbar.
 // Messwert: { t (ms), gesichter, R (3x3 Kopfdrehung), laecheln, augeL, augeR (0..1) }
+// K = R in den Achsen der ganzen Kamera, wenn nur ein Ausschnitt ausgewertet wurde, siehe ausschnitt.js
 // Mit Bewegungssensor zusaetzlich handy: { W, tempo, sicher }, siehe bewegung.js
 export const STANDARD = {
   schwelleNicken: 6,     // Grad je Bewegung
@@ -12,6 +13,7 @@ export const STANDARD = {
   blickFreund: null,     // Blickrichtung zum Partner {links, hoch}
 };
 
+const kopfLage = (s) => s.handy?.W ?? s.K ?? s.R;
 const GRAD = 180 / Math.PI;
 
 // Drehung von A nach B in Kopfachsen: x = Nicken, y = Schuetteln.
@@ -105,7 +107,7 @@ export class Erkennung {
   }
 
   #kopf(s, aus) {
-    const h = s.handy, R = h?.W ?? s.R;
+    const h = s.handy, R = kopfLage(s);
     if (this.mitSensor !== !!h) { this.mitSensor = !!h; this.basis = null; this.verlauf = []; }
 
     // Bewegt sich das Handy zu stark oder ist der Ausgleich noch nicht bestaetigt, zaehlt nichts als Antwort.
@@ -177,11 +179,12 @@ export class Erkennung {
     }
   }
 
-  beschreibung() {
+  // gesicht = Saetze zum Ausdruck aus mimik.js
+  beschreibung(gesicht) {
     if (this.mehrereSeit !== null) return 'Ich sehe mehr als ein Gesicht.';
     const s = this.letzter;
     if (!s) return 'Ich sehe ihr Gesicht gerade nicht.';
-    const teile = [this.laechelt ? 'Sie lächelt.' : 'Sie lächelt nicht.'];
+    const teile = gesicht ? [...gesicht] : [this.laechelt ? 'Sie lächelt.' : 'Sie lächelt nicht.'];
     teile.push(s.augeL > this.e.schwelleAugen && s.augeR > this.e.schwelleAugen ? 'Die Augen sind zu.' : 'Die Augen sind offen.');
     const r = richtung(s.R), f = this.e.blickFreund;
     if (f && Math.hypot(r.links - f.links, r.hoch - f.hoch) < 12) teile.push('Ihr Gesicht ist zu dir gedreht.');
@@ -197,7 +200,7 @@ export function anlernen(auf) {
   const e = {}, hinweise = [];
   const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;
   const quantil = (a, q) => [...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * q)] ?? 0;
-  const achse = (liste, a) => liste.length ? liste.map((s) => relativ(liste[0].handy?.W ?? liste[0].R, s.handy?.W ?? s.R)[a]) : [];
+  const achse = (liste, a) => liste.length ? liste.map((s) => relativ(kopfLage(liste[0]), kopfLage(s))[a]) : [];
   const genug = (l) => l && l.length >= 15;
 
   if (!genug(auf.ruhe)) return { einstellungen: e, hinweise: ['Ich habe das Gesicht in Ruhe nicht gut gesehen.'] };

@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Mimik-Stimme</title>
 <style>
+  .nurVorleser { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+  h1:focus { outline: none; }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: #101418; color: #fff; font: 18px/1.4 system-ui, sans-serif; }
   [hidden] { display: none !important; }
@@ -17,7 +19,7 @@
   #start small { padding: 6px; text-align: center; }
   #tasten { flex: 1; display: flex; flex-direction: column; }
   #frage { background: #14538c; } #auswahl { background: #1f6b3a; }
-  #mimik { background: #7a4a00; } #stumm { background: #50405f; }
+  #mimik { background: #7a4a00; } #suchen { background: #2f4858; } #stumm { background: #50405f; }
   #leiste { display: flex; align-items: center; gap: 12px; padding: 8px 12px; min-height: 64px; }
   #status { flex: 1; } #leiste button { padding: 12px 16px; border-radius: 8px; border: 1px solid #8a949e; background: none; color: #fff; }
   #einstellungen { padding: 16px; max-width: 640px; margin: auto; }
@@ -26,39 +28,45 @@
   #einstellungen #kameras button { background: #2b333b; border: 3px solid transparent; }
   #einstellungen #kameras button[aria-pressed=true] { background: #1f6b3a; border-color: #fff; }
   label { display: block; margin: 16px 0; } textarea { width: 100%; height: 260px; }
-  input[type=number] { width: 90px; } input[type=checkbox] { width: 24px; height: 24px; vertical-align: middle; }
+  select { padding: 8px; } input[type=checkbox] { width: 24px; height: 24px; vertical-align: middle; }
   video { width: 100%; max-height: 40vh; background: #000; transform: scaleX(-1); }
   video.hinten { transform: none; }
   #werte { font: 14px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
 </style>
 </head>
 <body>
-<div id="start"><button id="los">Starten</button><small>Fassung 3</small></div>
+<main id="start"><button id="los">Starten</button><small>Fassung 4</small></main>
 
 <main id="haupt" hidden>
+  <h1 id="titel" tabindex="-1" class="nurVorleser">Mimik-Stimme</h1>
   <div id="leiste"><span id="status"></span><button id="auf">Einstellungen</button></div>
   <div id="tasten">
     <button id="frage">Ja-Nein-Frage</button>
     <button id="auswahl">Auswahl vorlesen</button>
     <button id="mimik">Wie schaut sie?</button>
+    <button id="suchen">Gesicht suchen</button>
     <button id="stumm">Mimik stumm</button>
   </div>
 </main>
 
-<section id="einstellungen" hidden>
+<main id="einstellungen" hidden>
+  <h1 id="titelEinstellungen" tabindex="-1">Einstellungen</h1>
   <button id="zu">Zurück</button>
-  <h1>Einstellungen</h1>
+  <button id="hilfe">Bedienung vorlesen</button>
+  <h2>Kamera</h2>
   <div id="videoplatz"></div>
-  <div id="kameras"><button id="kameraVorn">Vordere Kamera</button><button id="kameraHinten">Hintere Kamera</button></div>
-  <p id="werte"></p>
+  <div id="kameras" role="group" aria-label="Kamera wählen"><button id="kameraVorn">Vordere Kamera</button><button id="kameraHinten">Hintere Kamera</button></div>
+  <label id="alleKameras" hidden>Genaue Kamera. Weitwinkel macht das Zielen leichter. <select id="kameraListe"></select></label>
+  <p id="werte" aria-hidden="true"></p>
+  <h2>Erkennung</h2>
   <button id="lernen">Auf ihre Bewegungen einstellen (etwa 1 Minute)</button>
   <button id="lernenWeg">Eingelernte Werte verwerfen</button>
-  <label>Wartezeit auf eine Antwort in Sekunden <input id="zeit" type="number" min="3" max="30"></label>
-  <label><input id="erstAnsagen" type="checkbox"> Tasten erst ansagen, beim zweiten Tippen auslösen (bei eingeschaltetem TalkBack ausschalten)</label>
+  <label>Wartezeit auf eine Antwort <select id="zeit"><option value="5">5 Sekunden</option><option value="8">8 Sekunden</option><option value="12">12 Sekunden</option><option value="20">20 Sekunden</option><option value="30">30 Sekunden</option></select></label>
+  <label><input id="ohneVorleser" type="checkbox"> Tasten erst ansagen, beim zweiten Tippen auslösen. Nur ohne TalkBack oder VoiceOver einschalten.</label>
   <label>Themen für die Auswahl, eins je Zeile <textarea id="themen"></textarea></label>
-</section>
+</main>
 
-<video id="kamera" playsinline muted></video>
-<script type="module" src="app.js?v=3"></script>
+<video id="kamera" aria-hidden="true" tabindex="-1" playsinline muted></video>
+<script type="module" src="app.js?v=4"></script>
 </body>
 </html>

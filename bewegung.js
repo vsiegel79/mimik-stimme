@@ -28,7 +28,7 @@ export class Handybewegung {
   constructor() { this.sensoren = []; this.neu(); }
 
   // Nach einem Kamerawechsel: Verzug und Pruefung beginnen von vorn.
-  neu() { this.bilder = []; this.verzug = 80; this.guete = null; this.zaehler = 0; }
+  neu() { this.gemerkt = null; this.bilder = []; this.verzug = 80; this.guete = null; this.zaehler = 0; }
 
   sensor(t, alpha, beta, gamma) {
     if (alpha == null || beta == null || gamma == null) return; // Geraet ohne Sensor
@@ -56,9 +56,24 @@ export class Handybewegung {
     while (this.bilder[0].t < t - 3000) this.bilder.shift();
     if (++this.zaehler % 5 === 0) this.#abgleich();
     const jetzt = this.#lage(t - this.verzug);
+    this.OC = mal(jetzt, C); this.C = C;
     let tempo = 0;
     for (let d = 50; d <= 500; d += 50) tempo = Math.max(tempo, winkel(jetzt, this.#lage(t - this.verzug - d)));
     return { W: mal(jetzt, mal(C, R)), tempo, sicher: this.guete !== null && this.guete > 0.5 };
+  }
+
+  // Grad Handydrehung in der letzten halben Sekunde, auch ohne Gesicht im Bild.
+  tempo(t) { return this.sensoren.length ? winkel(this.sensoren.at(-1).O, this.#lage(t - 500)) : 0; }
+
+  // Merkt sich, wo im Raum das Gesicht ist. strahl = Richtung dorthin in Kameraachsen.
+  merke(t, strahl) { this.gemerkt = { t, v: this.OC.map((z) => z[0] * strahl[0] + z[1] * strahl[1] + z[2] * strahl[2]) }; }
+
+  // Wohin muesste die Kamera jetzt schwenken? Grad nach rechts und nach oben. Geht auch, wenn kein Gesicht im Bild ist.
+  wohin(t) {
+    if (!this.gemerkt || !(this.guete > 0.5) || t - this.gemerkt.t > 60000) return null;
+    const M = mal(this.sensoren.at(-1).O, this.C), g = this.gemerkt.v;
+    const [x, y, z] = [0, 1, 2].map((c) => M[0][c] * g[0] + M[1][c] * g[1] + M[2][c] * g[2]);
+    return { rechts: Math.atan2(x, -z) / RAD, hoch: Math.atan2(y, Math.hypot(x, z)) / RAD };
   }
 
   // Sucht den Verzug, bei dem der Kopf am ruhigsten wirkt, und prueft, ob der Ausgleich ueberhaupt hilft.
