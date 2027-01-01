@@ -16,7 +16,7 @@
   #start button { background: #14538c; }
   #tasten { flex: 1; display: flex; flex-direction: column; }
   #frage { background: #14538c; } #auswahl { background: #1f6b3a; }
-  #mimik { background: #7a4a00; } #stumm { background: #50405f; }
+  #mimik { background: #7a4a00; } #stumm { background: #50405f; } #wechsel { background: #2f4858; }
   #leiste { display: flex; align-items: center; gap: 12px; padding: 8px 12px; min-height: 64px; }
   #status { flex: 1; } #leiste button { padding: 12px 16px; border-radius: 8px; border: 1px solid #8a949e; background: none; color: #fff; }
   #einstellungen { padding: 16px; max-width: 640px; margin: auto; }
@@ -24,6 +24,7 @@
   label { display: block; margin: 16px 0; } textarea { width: 100%; height: 260px; }
   input[type=number] { width: 90px; } input[type=checkbox] { width: 24px; height: 24px; vertical-align: middle; }
   video { width: 100%; max-height: 40vh; background: #000; transform: scaleX(-1); }
+  video.hinten { transform: none; }
   #werte { font: 14px/1.5 ui-monospace, monospace; white-space: pre-wrap; }
 </style>
 </head>
@@ -37,6 +38,7 @@
     <button id="auswahl">Auswahl vorlesen</button>
     <button id="mimik">Wie schaut sie?</button>
     <button id="stumm">Mimik stumm</button>
+    <button id="wechsel">Zur hinteren Kamera wechseln</button>
   </div>
 </main>
 
@@ -44,6 +46,7 @@
   <button id="zu">Zurück</button>
   <h1>Einstellungen</h1>
   <div id="videoplatz"></div>
+  <button id="wechsel2">Zur hinteren Kamera wechseln</button>
   <p id="werte"></p>
   <button id="lernen">Auf ihre Bewegungen einstellen (etwa 1 Minute)</button>
   <button id="lernenWeg">Eingelernte Werte verwerfen</button>

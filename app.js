@@ -5,7 +5,7 @@ const $ = (id) => document.getElementById(id);
 const pause = (ms) => new Promise((f) => setTimeout(f, ms));
 const THEMEN = ['Durst', 'Schmerzen', 'Anders liegen oder sitzen', 'Zu warm', 'Zu kalt', 'Müde', 'Toilette', 'Nähe', 'Musik oder Fernsehen', 'Etwas anderes'];
 
-const werte = { themen: THEMEN, zeit: 8, erstAnsagen: true, erkennung: {}, ...JSON.parse(localStorage.getItem('mimik-stimme') ?? '{}') };
+const werte = { themen: THEMEN, zeit: 8, kamera: 'user', erstAnsagen: true, erkennung: {}, ...JSON.parse(localStorage.getItem('mimik-stimme') ?? '{}') };
 const sichern = () => localStorage.setItem('mimik-stimme', JSON.stringify(werte));
 
 let erkennung = new Erkennung(werte.erkennung);
@@ -105,7 +105,10 @@ taste('stumm', () => {
   sagen(stumm ? 'Mimik ist stumm. Wenn sie etwas möchte, melde ich mich trotzdem.' : 'Mimik wird wieder angesagt.');
 });
 
+taste('wechsel', kameraWechseln);
+
 // ---------- Einstellungen ----------
+$('wechsel2').onclick = () => (beschaeftigt ? ablauf() : kameraWechseln());
 $('auf').onclick = () => {
   $('haupt').hidden = true; $('einstellungen').hidden = false;
   $('themen').value = werte.themen.join('\n'); $('zeit').value = werte.zeit; $('erstAnsagen').checked = werte.erstAnsagen;
@@ -163,6 +166,41 @@ export function bildlage(punkte) {
   return { text: 'Das Gesicht ist gut im Bild.', gut: true };
 }
 
+// art: 'user' = vordere Kamera, 'environment' = hintere Kamera
+async function oeffneKamera(art, genau = false) {
+  const video = $('kamera');
+  // Viele Handys geben die zweite Kamera erst frei, wenn die erste aus ist.
+  video.srcObject?.getTracks().forEach((s) => s.stop());
+  const strom = await navigator.mediaDevices.getUserMedia({ video: { facingMode: genau ? { exact: art } : art, width: { ideal: 640 }, height: { ideal: 480 } } });
+  const spur = strom.getVideoTracks()[0];
+  spur.onended = () => { piep(300, 220, 300, 220); sagen('Die Kamera ist ausgefallen. Bitte die App neu starten.'); };
+  video.srcObject = strom;
+  await video.play();
+  werte.kamera = spur.getSettings().facingMode || art; sichern();
+  const hinten = werte.kamera === 'environment';
+  video.classList.toggle('hinten', hinten);
+  $('wechsel').textContent = $('wechsel2').textContent = hinten ? 'Zur vorderen Kamera wechseln' : 'Zur hinteren Kamera wechseln';
+}
+const kameraName = () => (werte.kamera === 'environment' ? 'Hintere Kamera.' : 'Vordere Kamera.');
+
+async function kameraWechseln() {
+  const bisher = werte.kamera;
+  beschaeftigt = true; // solange keine Ansagen und keine zweite Umschaltung
+  try {
+    let gewechselt = true;
+    try { await oeffneKamera(bisher === 'environment' ? 'user' : 'environment', true); }
+    catch (x) { console.warn(x); gewechselt = false; await oeffneKamera(bisher); }
+    erkennung = new Erkennung(werte.erkennung); // alte Kopfhaltung gilt nicht mehr
+    lage = bildlage();
+    await pause(1500);
+    await sagen(gewechselt ? `${kameraName()} ${lage.text}` : 'Ich finde keine andere Kamera. Es bleibt bei der bisherigen.');
+  } catch (x) {
+    console.error(x);
+    piep(300, 220, 300, 220);
+    await sagen('Die Kamera startet nicht. Bitte die App neu starten.');
+  } finally { beschaeftigt = false; }
+}
+
 async function sperreWach() { try { await navigator.wakeLock?.request('screen'); } catch { /* nicht verfuegbar */ } }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && ton) sperreWach(); });
 
@@ -184,9 +222,7 @@ $('los').onclick = async () => {
   try {
     sagen('Ich starte. Einen Moment.');
     const video = $('kamera');
-    const strom = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } } });
-    strom.getVideoTracks()[0].onended = () => { piep(300, 220, 300, 220); sagen('Die Kamera ist ausgefallen. Bitte die App neu starten.'); };
-    video.srcObject = strom; await video.play();
+    await oeffneKamera(werte.kamera);
     const modell = await ladeModell();
     $('videoplatz').append(video);
     $('start').hidden = true; $('haupt').hidden = false;
@@ -212,7 +248,7 @@ $('los').onclick = async () => {
       }
     }, 66);
     await pause(1500);
-    await sagen(`Bereit. ${lage.text}`);
+    await sagen(`Bereit. ${kameraName()} ${lage.text}`);
   } catch (x) {
     console.error(x);
     $('los').disabled = false;
