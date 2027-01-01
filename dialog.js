@@ -1,8 +1,9 @@
-// Ablauf der Fragen. sagen(text) und warten(ms) -> 'ja' | 'nein' | 'unklar' | 'weg' | 'mehrere' | null | 'abbruch'
+// Ablauf der Fragen. sagen(text) und warten(ms) -> 'ja' | 'nein' | 'unklar' | 'weg' | 'mehrere' | 'wackelt' | null | 'abbruch'
 // warten() beginnt erst nach der Ansage und verwirft vorherige Bewegungen.
 const PROBLEM = {
   weg: 'Ich sehe ihr Gesicht nicht. Die Antwort zählt nicht.',
   mehrere: 'Ich sehe zwei Gesichter. Die Antwort zählt nicht.',
+  wackelt: 'Das Handy bewegt sich zu stark. Die Antwort zählt nicht. Bitte ruhig halten.',
 };
 
 export async function jaNeinFrage({ sagen, warten, zeit }) {

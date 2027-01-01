@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Erkennung, anlernen, relativ } from '../erkennung.js';
+import { Handybewegung, handyMatrix, kameraMatrix } from '../bewegung.js';
 import { jaNeinFrage, auswahl } from '../dialog.js';
 
 const r = Math.PI / 180;
@@ -69,6 +70,51 @@ test('Anlernen warnt, wenn Zittern so gross ist wie Nicken', () => {
   const z = folge(5000, (t) => ({ nick: 4 * Math.sin(t / 150) }));
   assert.ok(anlernen({ ruhe: z, nicken: z }).hinweise.some((h) => h.startsWith('Nicken')));
 });
+
+// Handy in der Hand: simulierter Sensor (60 Hz) und Kamera, deren Bilder verspaetet ankommen.
+const T = (A) => [0, 1, 2].map((i) => [0, 1, 2].map((j) => A[j][i]));
+function inDerHand(dauer, kopf, haltung, { hinten = false, bildschirm = 0, verzug = 110, falsch = false, e = new Erkennung() } = {}) {
+  const h = new Handybewegung(), aus = [];
+  const C = kameraMatrix(hinten, bildschirm);
+  const ruhe = mul(handyMatrix(...haltung(0)), C); // Gesicht schaut anfangs zur Kamera
+  let ts = 0, i = 0;
+  for (let t = 0; t < dauer; t += 66, i++) {
+    for (; ts <= t; ts += 16) h.sensor(ts, ...haltung(ts));
+    const ta = t - verzug, v = { nick: 0, dreh: 0, ...kopf(ta) };
+    const welt = mul(ruhe, mul(Y(v.dreh + rausch(i, 0.3)), X(v.nick + rausch(i + 7, 0.3))));
+    const R = mul(T(mul(handyMatrix(...haltung(ta)), C)), welt);
+    const s = { t, gesichter: 1, R, laecheln: 0, augeL: 0, augeR: 0 };
+    s.handy = h.bild(t, falsch ? mul(R, I) : R, falsch ? !hinten : hinten, bildschirm);
+    aus.push(...e.messwert(s).map((x) => [Math.round(t / 1000), x]));
+  }
+  return { aus, h };
+}
+const namen = (l) => l.aus.map((a) => a[1]).filter((n) => n !== 'wackelt');
+const S = (t, hz, a) => a * Math.sin(t / 1000 * hz * 2 * Math.PI);
+const wackeln = (t) => [20 + S(t, 0.7, 4), 75 + S(t, 1, 4), S(t, 0.4, 3)]; // kippt im Takt eines Nickens um 8 Grad
+const spaet = (a) => (t) => t > 8000 ? welle(t - 6000, a) : 0;
+for (const [name, o] of Object.entries({ vorn: {}, hinten: { hinten: true }, 'quer vorn': { bildschirm: 90 }, 'quer hinten': { hinten: true, bildschirm: 270 }, 'kaum Verzug': { verzug: 10 }, 'viel Verzug': { verzug: 210 } })) {
+  test(`Handy wackelt, Kopf ruhig: keine Antwort, ${name}`, () => assert.deepEqual(namen(inDerHand(20000, () => ({}), wackeln, o)), []));
+  test(`Nicken trotz wackelndem Handy, ${name}`, () => assert.deepEqual(namen(inDerHand(12000, (t) => ({ nick: spaet(9)(t) }), wackeln, o)), ['ja']));
+  test(`Kopfschuetteln trotz wackelndem Handy, ${name}`, () => assert.deepEqual(namen(inDerHand(12000, (t) => ({ dreh: spaet(12)(t) }), wackeln, o)), ['nein']));
+}
+test('Gegenprobe: ohne Ausgleich waere das Wackeln eine Antwort', () => {
+  const C = kameraMatrix(false), e = new Erkennung();
+  const s = folge(10000).map((m) => ({ ...m, R: T(mul(handyMatrix(...wackeln(m.t)), C)) }));
+  assert.notDeepEqual(lauf(e, s), []);
+});
+test('Handy liegt still: wie bisher', () =>
+  assert.deepEqual(namen(inDerHand(5000, (t) => ({ nick: welle(t, 8) }), () => [0, 70, 0])), ['ja']));
+test('Starkes Schwenken meldet wackelt und keine Antwort', () => {
+  const l = inDerHand(12000, () => ({}), (t) => [S(t, 1, 25), 75 + S(t, 1, 15), 0]);
+  assert.deepEqual(namen(l), []); assert.ok(l.aus.some((a) => a[1] === 'wackelt'));
+});
+test('Passt der Ausgleich nicht zum Geraet, gibt es keine falsche Antwort', () => {
+  const l = inDerHand(20000, () => ({}), wackeln, { falsch: true });
+  assert.ok(!(l.h.guete > 0.5), `guete ${l.h.guete}`); assert.deepEqual(namen(l), []);
+});
+test('Handy langsam um das Gesicht schwenken ist keine Antwort', () =>
+  assert.deepEqual(namen(inDerHand(15000, () => ({}), (t) => [t / 400, 75 + S(t, 1.5, 1), 0])), []));
 
 function gespraech(antworten) {
   const gesagt = [];

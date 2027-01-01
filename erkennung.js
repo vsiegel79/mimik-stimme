@@ -1,5 +1,6 @@
 // Macht aus Messwerten pro Kamerabild Ereignisse. Ohne Browser testbar.
 // Messwert: { t (ms), gesichter, R (3x3 Kopfdrehung), laecheln, augeL, augeR (0..1) }
+// Mit Bewegungssensor zusaetzlich handy: { W, tempo, sicher }, siehe bewegung.js
 export const STANDARD = {
   schwelleNicken: 6,     // Grad je Bewegung
   schwelleSchuetteln: 8,
@@ -68,6 +69,7 @@ export class Erkennung {
     this.letztesGesicht = null; this.weg = false;
     this.mehrereSeit = null; this.mehrere = false;
     this.letzter = null;
+    this.mitSensor = false; this.wackeltSeit = null; this.wackelt = false;
   }
 
   // Vor jeder Frage: alte Bewegungen duerfen nicht als Antwort zaehlen.
@@ -103,8 +105,20 @@ export class Erkennung {
   }
 
   #kopf(s, aus) {
-    this.basis ??= s.R;
-    this.verlauf.push({ t: s.t, ...relativ(this.basis, s.R) });
+    const h = s.handy, R = h?.W ?? s.R;
+    if (this.mitSensor !== !!h) { this.mitSensor = !!h; this.basis = null; this.verlauf = []; }
+
+    // Bewegt sich das Handy zu stark oder ist der Ausgleich noch nicht bestaetigt, zaehlt nichts als Antwort.
+    if (h && h.tempo > (h.sicher ? 12 : 3)) {
+      this.verlauf = [];
+      this.wackeltSeit ??= s.t;
+      if (!this.wackelt && s.t - this.wackeltSeit > 1000) { this.wackelt = true; aus.push('wackelt'); }
+      return;
+    }
+    this.wackeltSeit = null; this.wackelt = false;
+
+    this.basis ??= R;
+    this.verlauf.push({ t: s.t, tempo: h?.tempo ?? 0, ...relativ(this.basis, R) });
     while (this.verlauf[0].t < s.t - this.e.fenster) this.verlauf.shift();
 
     // Liegt der Kopf ruhig in neuer Haltung, gilt diese als Ausgangslage.
@@ -112,7 +126,7 @@ export class Erkennung {
     const p = ruhe[ruhe.length - 1];
     if (s.t - this.verlauf[0].t > 1200 && Math.hypot(p.x, p.y) > 3 &&
         spanne(ruhe.map((v) => v.x)) < 2.5 && spanne(ruhe.map((v) => v.y)) < 2.5) {
-      this.basis = s.R; this.verlauf = [];
+      this.basis = R; this.verlauf = [];
       return;
     }
     if (this.warteRuhe) {
@@ -124,8 +138,10 @@ export class Erkennung {
       return;
     }
 
-    const n = ausschlaege(this.verlauf.map((v) => v.x), this.e.schwelleNicken);
-    const k = ausschlaege(this.verlauf.map((v) => v.y), this.e.schwelleSchuetteln);
+    // Je unruhiger das Handy, desto deutlicher muss die Kopfbewegung sein.
+    const mindestens = 0.5 * Math.max(...this.verlauf.map((v) => v.tempo));
+    const n = ausschlaege(this.verlauf.map((v) => v.x), Math.max(this.e.schwelleNicken, mindestens));
+    const k = ausschlaege(this.verlauf.map((v) => v.y), Math.max(this.e.schwelleSchuetteln, mindestens));
     const nickt = n.length >= this.e.bewegungen, schuettelt = k.length >= this.e.bewegungen;
     if (!nickt && !schuettelt) return;
     const sn = summe(n), sk = summe(k);
@@ -181,7 +197,7 @@ export function anlernen(auf) {
   const e = {}, hinweise = [];
   const median = (a) => [...a].sort((x, y) => x - y)[Math.floor(a.length / 2)] ?? 0;
   const quantil = (a, q) => [...a].sort((x, y) => x - y)[Math.floor((a.length - 1) * q)] ?? 0;
-  const achse = (liste, a) => liste.length ? liste.map((s) => relativ(liste[0].R, s.R)[a]) : [];
+  const achse = (liste, a) => liste.length ? liste.map((s) => relativ(liste[0].handy?.W ?? liste[0].R, s.handy?.W ?? s.R)[a]) : [];
   const genug = (l) => l && l.length >= 15;
 
   if (!genug(auf.ruhe)) return { einstellungen: e, hinweise: ['Ich habe das Gesicht in Ruhe nicht gut gesehen.'] };

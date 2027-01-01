@@ -1,5 +1,7 @@
-import { Erkennung, anlernen } from './erkennung.js';
-import { jaNeinFrage, auswahl } from './dialog.js';
+// Fassung bei jeder Aenderung ueberall erhoehen (hier und in index.html), sonst mischt der Browser alte und neue Dateien.
+import { Erkennung, anlernen } from './erkennung.js?v=3';
+import { Handybewegung } from './bewegung.js?v=3';
+import { jaNeinFrage, auswahl } from './dialog.js?v=3';
 
 const $ = (id) => document.getElementById(id);
 const pause = (ms) => new Promise((f) => setTimeout(f, ms));
@@ -8,6 +10,7 @@ const THEMEN = ['Durst', 'Schmerzen', 'Anders liegen oder sitzen', 'Zu warm', 'Z
 const werte = { themen: THEMEN, zeit: 8, kamera: 'user', erstAnsagen: true, erkennung: {}, ...JSON.parse(localStorage.getItem('mimik-stimme') ?? '{}') };
 const sichern = () => localStorage.setItem('mimik-stimme', JSON.stringify(werte));
 
+const handy = new Handybewegung();
 let erkennung = new Erkennung(werte.erkennung);
 let beschaeftigt = false, stumm = false, abbrechen = null, warter = null, aufnahme = null, letztesLaecheln = -1e9;
 let lage = { text: 'Kein Gesicht im Bild', gut: false };
@@ -39,7 +42,7 @@ function sagen(text) {
 function ereignis(e) {
   if (warter && ['ja', 'nein', 'unklar'].includes(e)) { warter(e); return; }
   if (warter && e === 'gesicht_weg') { warter('weg'); return; }
-  if (warter && e === 'mehrere') { warter('mehrere'); return; }
+  if (warter && ['mehrere', 'wackelt'].includes(e)) { warter(e); return; }
   if (beschaeftigt || speechSynthesis.speaking && e !== 'ruf') return;
   if (e === 'ruf') { piep(660, 880, 660, 880); sagen('Sie möchte etwas.'); return; }
   if (e === 'gesicht_weg') { piep(300, 220); sagen('Ich sehe ihr Gesicht nicht mehr.'); return; }
@@ -57,6 +60,7 @@ function warten(ms) {
   if (abbrechen?.ja) return Promise.resolve('abbruch');
   if (erkennung.weg || !erkennung.letzter && !erkennung.mehrere) return Promise.resolve('weg');
   if (erkennung.mehrere) return Promise.resolve('mehrere');
+  if (erkennung.wackelt) return Promise.resolve('wackelt');
   erkennung.leeren();
   piep(520);
   return new Promise((f) => {
@@ -105,10 +109,9 @@ taste('stumm', () => {
   sagen(stumm ? 'Mimik ist stumm. Wenn sie etwas möchte, melde ich mich trotzdem.' : 'Mimik wird wieder angesagt.');
 });
 
-taste('wechsel', kameraWechseln);
-
 // ---------- Einstellungen ----------
-$('wechsel2').onclick = () => (beschaeftigt ? ablauf() : kameraWechseln());
+$('kameraVorn').onclick = () => (beschaeftigt ? ablauf() : kameraWechseln('user'));
+$('kameraHinten').onclick = () => (beschaeftigt ? ablauf() : kameraWechseln('environment'));
 $('auf').onclick = () => {
   $('haupt').hidden = true; $('einstellungen').hidden = false;
   $('themen').value = werte.themen.join('\n'); $('zeit').value = werte.zeit; $('erstAnsagen').checked = werte.erstAnsagen;
@@ -177,28 +180,52 @@ async function oeffneKamera(art, genau = false) {
   video.srcObject = strom;
   await video.play();
   werte.kamera = spur.getSettings().facingMode || art; sichern();
+  beschrifte();
+}
+function beschrifte() {
   const hinten = werte.kamera === 'environment';
-  video.classList.toggle('hinten', hinten);
-  $('wechsel').textContent = $('wechsel2').textContent = hinten ? 'Zur vorderen Kamera wechseln' : 'Zur hinteren Kamera wechseln';
+  $('kamera').classList.toggle('hinten', hinten);
+  $('kameraVorn').setAttribute('aria-pressed', !hinten);
+  $('kameraHinten').setAttribute('aria-pressed', hinten);
 }
 const kameraName = () => (werte.kamera === 'environment' ? 'Hintere Kamera.' : 'Vordere Kamera.');
 
-async function kameraWechseln() {
+async function kameraWechseln(ziel) {
   const bisher = werte.kamera;
+  if (ziel === bisher) { sagen(`${kameraName()} ${lage.text}`); return; }
   beschaeftigt = true; // solange keine Ansagen und keine zweite Umschaltung
   try {
     let gewechselt = true;
-    try { await oeffneKamera(bisher === 'environment' ? 'user' : 'environment', true); }
+    try { await oeffneKamera(ziel, true); }
     catch (x) { console.warn(x); gewechselt = false; await oeffneKamera(bisher); }
     erkennung = new Erkennung(werte.erkennung); // alte Kopfhaltung gilt nicht mehr
+    handy.neu(); abstaende = [];
     lage = bildlage();
     await pause(1500);
-    await sagen(gewechselt ? `${kameraName()} ${lage.text}` : 'Ich finde keine andere Kamera. Es bleibt bei der bisherigen.');
+    await sagen(gewechselt ? `${kameraName()} ${lage.text}` : 'Diese Kamera finde ich nicht. Es bleibt bei der bisherigen.');
   } catch (x) {
     console.error(x);
     piep(300, 220, 300, 220);
     await sagen('Die Kamera startet nicht. Bitte die App neu starten.');
   } finally { beschaeftigt = false; }
+}
+
+// Bewegungssensor. Das iPhone fragt dafuer nach Erlaubnis, und zwar nur direkt beim Tippen.
+let sensorVerboten = false;
+async function starteSensor() {
+  try {
+    if (!window.DeviceOrientationEvent) return;
+    if (DeviceOrientationEvent.requestPermission && await DeviceOrientationEvent.requestPermission() !== 'granted') { sensorVerboten = true; return; }
+    addEventListener('deviceorientation', (e) => handy.sensor(e.timeStamp, e.alpha, e.beta, e.gamma));
+  } catch (x) { console.warn(x); } // ohne Sensor geht es wie mit stehendem Handy
+}
+// Gleichmaessige Bildzeit aus der Uhr des Videostroms. Der feste Rest wird in bewegung.js als Verzug gesucht.
+// requestVideoFrameCallback taugt hier nicht: Es stockt, solange das Kamerabild nicht sichtbar ist.
+let abstaende = [];
+function bildzeit(jetzt, videozeit) {
+  abstaende.push(jetzt - videozeit * 1000);
+  if (abstaende.length > 50) abstaende.shift();
+  return videozeit * 1000 + Math.min(...abstaende);
 }
 
 async function sperreWach() { try { await navigator.wakeLock?.request('screen'); } catch { /* nicht verfuegbar */ } }
@@ -216,12 +243,15 @@ export async function ladeModell(pfad = 'vendor/') {
   catch { return FaceLandmarker.createFromOptions(dateien, opt('CPU')); }
 }
 
+let sensor = null;
 $('los').onclick = async () => {
   $('los').disabled = true;
-  ton = new AudioContext();
+  ton ??= new AudioContext();
+  sensor ??= starteSensor();
   try {
     sagen('Ich starte. Einen Moment.');
     const video = $('kamera');
+    await sensor;
     await oeffneKamera(werte.kamera);
     const modell = await ladeModell();
     $('videoplatz').append(video);
@@ -233,13 +263,15 @@ $('los').onclick = async () => {
       if (video.readyState < 2 || video.currentTime === letztesBild || document.hidden) return;
       letztesBild = video.currentTime;
       try {
-        const t = performance.now(), erg = modell.detectForVideo(video, t), s = messwert(erg, t);
+        const t = performance.now(), tBild = bildzeit(t, letztesBild), erg = modell.detectForVideo(video, t), s = messwert(erg, t);
+        if (s.R) s.handy = handy.bild(tBild, s.R, werte.kamera === 'environment', screen.orientation?.angle ?? 0);
         lage = bildlage(erg.faceLandmarks[0]);
         if (aufnahme && s.gesichter === 1) aufnahme.push(s);
         for (const e of erkennung.messwert(s)) ereignis(e);
         if (!$('einstellungen').hidden) {
           $('werte').textContent = `${lage.text}\nBilder je Sekunde: ${Math.round(1000 / (t - letzteZeit))}   Gesichter: ${s.gesichter}` +
-            (s.R ? `\nLächeln ${s.laecheln.toFixed(2)}   Auge links ${s.augeL.toFixed(2)}   Auge rechts ${s.augeR.toFixed(2)}` : '');
+            (s.R ? `\nLächeln ${s.laecheln.toFixed(2)}   Auge links ${s.augeL.toFixed(2)}   Auge rechts ${s.augeR.toFixed(2)}` +
+              (s.handy ? `\nHandy bewegt sich ${s.handy.tempo.toFixed(0)} Grad   Ausgleich ${s.handy.sicher ? 'funktioniert' : 'noch nicht bestätigt'}` : `\nBewegungssensor ${sensorVerboten ? 'nicht erlaubt' : 'nicht vorhanden'}`) : '');
         }
         letzteZeit = t; fehler = 0;
       } catch (x) {
@@ -248,7 +280,7 @@ $('los').onclick = async () => {
       }
     }, 66);
     await pause(1500);
-    await sagen(`Bereit. ${kameraName()} ${lage.text}`);
+    await sagen(`Bereit. ${kameraName()} ${lage.text}${sensorVerboten ? ' Der Bewegungssensor ist nicht erlaubt. Bitte das Handy hinstellen.' : ''}`);
   } catch (x) {
     console.error(x);
     $('los').disabled = false;

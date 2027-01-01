@@ -14,13 +14,17 @@
   #start, #haupt { height: 100dvh; display: flex; flex-direction: column; }
   #start button, #tasten button { flex: 1; border: 0; border-bottom: 3px solid #101418; color: #fff; font-size: clamp(24px, 6vw, 44px); font-weight: 700; }
   #start button { background: #14538c; }
+  #start small { padding: 6px; text-align: center; }
   #tasten { flex: 1; display: flex; flex-direction: column; }
   #frage { background: #14538c; } #auswahl { background: #1f6b3a; }
-  #mimik { background: #7a4a00; } #stumm { background: #50405f; } #wechsel { background: #2f4858; }
+  #mimik { background: #7a4a00; } #stumm { background: #50405f; }
   #leiste { display: flex; align-items: center; gap: 12px; padding: 8px 12px; min-height: 64px; }
   #status { flex: 1; } #leiste button { padding: 12px 16px; border-radius: 8px; border: 1px solid #8a949e; background: none; color: #fff; }
   #einstellungen { padding: 16px; max-width: 640px; margin: auto; }
   #einstellungen button { display: block; width: 100%; margin: 8px 0; padding: 14px; border-radius: 8px; border: 0; background: #14538c; color: #fff; }
+  #kameras { display: flex; gap: 8px; }
+  #einstellungen #kameras button { background: #2b333b; border: 3px solid transparent; }
+  #einstellungen #kameras button[aria-pressed=true] { background: #1f6b3a; border-color: #fff; }
   label { display: block; margin: 16px 0; } textarea { width: 100%; height: 260px; }
   input[type=number] { width: 90px; } input[type=checkbox] { width: 24px; height: 24px; vertical-align: middle; }
   video { width: 100%; max-height: 40vh; background: #000; transform: scaleX(-1); }
@@ -29,7 +33,7 @@
 </style>
 </head>
 <body>
-<div id="start"><button id="los">Starten</button></div>
+<div id="start"><button id="los">Starten</button><small>Fassung 3</small></div>
 
 <main id="haupt" hidden>
   <div id="leiste"><span id="status"></span><button id="auf">Einstellungen</button></div>
@@ -38,7 +42,6 @@
     <button id="auswahl">Auswahl vorlesen</button>
     <button id="mimik">Wie schaut sie?</button>
     <button id="stumm">Mimik stumm</button>
-    <button id="wechsel">Zur hinteren Kamera wechseln</button>
   </div>
 </main>
 
@@ -46,7 +49,7 @@
   <button id="zu">Zurück</button>
   <h1>Einstellungen</h1>
   <div id="videoplatz"></div>
-  <button id="wechsel2">Zur hinteren Kamera wechseln</button>
+  <div id="kameras"><button id="kameraVorn">Vordere Kamera</button><button id="kameraHinten">Hintere Kamera</button></div>
   <p id="werte"></p>
   <button id="lernen">Auf ihre Bewegungen einstellen (etwa 1 Minute)</button>
   <button id="lernenWeg">Eingelernte Werte verwerfen</button>
@@ -56,6 +59,6 @@
 </section>
 
 <video id="kamera" playsinline muted></video>
-<script type="module" src="app.js"></script>
+<script type="module" src="app.js?v=3"></script>
 </body>
 </html>
